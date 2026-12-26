@@ -1,0 +1,6 @@
+# Large local Stockfish WASM binary (attached as v1.0.0 GitHub Release asset and bundled into GitHub Pages during deploy)
+engine/stockfish-19-single.wasm
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
