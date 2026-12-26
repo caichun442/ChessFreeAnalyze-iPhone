@@ -1,0 +1,51 @@
+name: Deploy ChessPulse iPhone PWA to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble static site with local Stockfish 19 WASM release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p _site
+          cp -r index.html styles.css manifest.json sw.js .nojekyll icons js engine _site/
+          if [ ! -f _site/engine/stockfish-19-single.wasm ]; then
+            gh release download v1.0.0 \
+              -R "${{ github.repository }}" \
+              -p "stockfish-19-single.wasm" \
+              -D _site/engine
+          fi
+          ls -lh _site/engine/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
