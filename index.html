@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ChessPulse</title>
+  <meta name="description" content="iPhone Safari Chess Match Analyzer powered by local Stockfish 19 WASM." />
+
+  <!-- iPhone Safari Add-to-Home-Screen PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ChessPulse" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0c0f15" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+
+  <!-- Chessground CDN Stylesheets -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.brown.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- iOS Safe-Area Header -->
+  <header class="ios-header">
+    <div class="brand">
+      <img class="brand-icon" src="./icons/apple-touch-icon.png" alt="ChessPulse" width="28" height="28" />
+      <span class="brand-name">ChessPulse</span>
+    </div>
+
+    <div class="header-right">
+      <div id="engine-status" class="engine-badge loading" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="engine-status-text">Loading Engine…</span>
+      </div>
+      <button type="button" id="btn-open-settings" class="ios-icon-btn" aria-label="Settings" title="Board &amp; Engine Settings">
+        ⚙
+      </button>
+    </div>
+  </header>
+
+  <!-- Safari Add-to-Home-Screen Banner (shown in iOS Safari when not yet installed) -->
+  <div id="a2hs-banner" class="a2hs-banner hidden" role="region" aria-label="Install to iPhone Home Screen">
+    <div class="a2hs-text">
+      <strong>Add to Home Screen</strong>
+      <span>Tap Share <strong>⎋</strong> → <em>Add to Home Screen</em> for full-screen app mode</span>
+    </div>
+    <button type="button" id="btn-dismiss-a2hs" class="a2hs-close" aria-label="Dismiss install banner">✕</button>
+  </div>
+
+  <!-- Main Scrollable iPhone Content -->
+  <main class="ios-main">
+    <!-- Board Section (Always Accessible at Top) -->
+    <section class="board-section" aria-label="Interactive chessboard">
+      <!-- Quick Board Controls -->
+      <div class="board-controls-top">
+        <label class="pill-toggle best-pill">
+          <input type="checkbox" id="toggle-best-move" />
+          <span>Best</span>
+        </label>
+
+        <label class="pill-toggle threat-pill">
+          <input type="checkbox" id="toggle-threats" />
+          <span>Threats</span>
+        </label>
+
+        <div id="move-callout" class="move-callout" aria-live="polite">
+          <span class="callout-placeholder">Tap or drag pieces</span>
+        </div>
+
+        <button type="button" id="btn-flip" class="mini-icon-btn" aria-label="Flip Board" title="Flip Board">⇅</button>
+      </div>
+
+      <!-- Threat Legend (shown only when Threats is active) -->
+      <div id="threat-legend" class="threat-legend hidden">
+        <span class="legend-item"><i class="l-ring"></i>Hanging</span>
+        <span class="legend-item"><i class="l-dash"></i>Threat</span>
+        <span class="legend-item"><i class="l-arrow"></i>Best</span>
+        <span id="threat-detail-text" class="threat-detail-text"></span>
+      </div>
+
+      <!-- Top Player Strip -->
+      <div class="player-strip">
+        <div class="player-id">
+          <span class="color-swatch black" id="swatch-top"></span>
+          <span class="player-name" id="name-top">Black</span>
+          <span class="player-elo" id="elo-top">—</span>
+        </div>
+        <div class="player-clock" id="clock-top">--:--</div>
+      </div>
+
+      <!-- Sleek Horizontal Eval Bar (gives full screen width to chessboard on iPhone) -->
+      <div class="h-eval-bar" id="eval-bar" title="Normalized Evaluation (White perspective)">
+        <div class="h-eval-fill" id="eval-bar-fill" style="width: 50%"></div>
+        <span class="h-eval-label left" id="eval-label-left">0.0</span>
+        <span class="h-eval-label right" id="eval-label-right"></span>
+      </div>
+
+      <!-- Touch-Optimized Chessground Board -->
+      <div class="board-container" id="board-container" data-theme="green">
+        <div id="board" class="cg-wrap"></div>
+        <div id="board-flash-layer" class="board-flash-layer" aria-hidden="true"></div>
+        <div id="board-hover-square" class="board-hover-square hidden" aria-hidden="true"></div>
+        <div id="board-overlay" class="board-overlay" aria-hidden="true"></div>
+        <div id="promotion-picker" class="promotion-picker hidden" role="dialog" aria-label="Choose promotion piece"></div>
+      </div>
+
+      <!-- Bottom Player Strip -->
+      <div class="player-strip">
+        <div class="player-id">
+          <span class="color-swatch white" id="swatch-bottom"></span>
+          <span class="player-name" id="name-bottom">White</span>
+          <span class="player-elo" id="elo-bottom">—</span>
+        </div>
+        <div class="player-clock" id="clock-bottom">--:--</div>
+      </div>
+
+      <!-- Thumb-Friendly 44px Playback Bar -->
+      <div class="playback-bar">
+        <div class="playback-buttons">
+          <button type="button" id="btn-first" class="tap-btn" aria-label="First move">⏮</button>
+          <button type="button" id="btn-prev" class="tap-btn" aria-label="Previous move">‹</button>
+          <button type="button" id="btn-play" class="tap-btn" aria-label="Play or pause">▶</button>
+          <button type="button" id="btn-next" class="tap-btn" aria-label="Next move">›</button>
+          <button type="button" id="btn-last" class="tap-btn" aria-label="Last move">⏭</button>
+        </div>
+        <div class="playback-right">
+          <button type="button" id="btn-exit-variation" class="exit-var-btn hidden">↩ Game</button>
+          <span class="ply-counter" id="ply-counter">0 / 0</span>
+        </div>
+      </div>
+
+      <!-- Live Review Progress Bar -->
+      <div class="progress-card">
+        <div class="progress-row">
+          <span id="review-progress-text" class="progress-text">Reviewed 0 / 0 moves</span>
+          <span id="review-depth-badge" class="depth-pill">Depth 12 · MultiPV 3</span>
+        </div>
+        <div class="progress-track">
+          <div id="review-progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- MultiPV 3 Engine Lines -->
+      <div class="pv-panel" aria-label="Stockfish engine lines">
+        <div class="pv-header">
+          <span>Engine Lines <span class="mono-dim">(MultiPV 3)</span></span>
+          <span id="pv-depth" class="mono-dim">—</span>
+        </div>
+        <div id="pv-lines" class="pv-lines">
+          <div class="pv-empty">Waiting for Stockfish…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tabbed Analysis Panels -->
+    <section class="panels-section" aria-label="Analysis tabs content">
+      <!-- TAB: Review (Estimated Rating + Phase Breakdown) -->
+      <div class="tab-panel active" data-panel="review">
+        <div class="panel-card">
+          <div class="card-header">
+            <h2>Match Summary &amp; Est. Elo</h2>
+            <span id="game-meta-pill" class="meta-pill">—</span>
+          </div>
+          <div class="summary-grid">
+            <div class="player-summary-card">
+              <div class="ps-top">
+                <div class="ps-name-row">
+                  <span class="color-swatch white"></span>
+                  <span class="ps-name" id="sum-white-name">White</span>
+                </div>
+                <span class="ps-header-elo" id="sum-white-elo">1500</span>
+              </div>
+              <div class="ps-metrics">
+                <div class="metric-block">
+                  <span class="metric-label">Accuracy</span>
+                  <span class="metric-value" id="sum-white-acc">—</span>
+                </div>
+                <div class="metric-block">
+                  <span class="metric-label">Est. Perf Elo</span>
+                  <span class="metric-value perf-elo" id="sum-white-perf">—</span>
+                </div>
+              </div>
+              <div class="ps-badges" id="sum-white-badges"></div>
+            </div>
+
+            <div class="player-summary-card">
+              <div class="ps-top">
+                <div class="ps-name-row">
+                  <span class="color-swatch black"></span>
+                  <span class="ps-name" id="sum-black-name">Black</span>
+                </div>
+                <span class="ps-header-elo" id="sum-black-elo">1500</span>
+              </div>
+              <div class="ps-metrics">
+                <div class="metric-block">
+                  <span class="metric-label">Accuracy</span>
+                  <span class="metric-value" id="sum-black-acc">—</span>
+                </div>
+                <div class="metric-block">
+                  <span class="metric-label">Est. Perf Elo</span>
+                  <span class="metric-value perf-elo" id="sum-black-perf">—</span>
+                </div>
+              </div>
+              <div class="ps-badges" id="sum-black-badges"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-header">
+            <h2>Phase Breakdown</h2>
+            <span class="mono-dim">Opening · Middle · End</span>
+          </div>
+          <div class="phase-grid" id="phase-grid">
+            <div class="phase-card" data-phase="opening">
+              <div class="phase-top">
+                <span class="phase-title">Opening</span>
+                <span class="phase-status-badge pending">Pending</span>
+              </div>
+              <div class="phase-range">—</div>
+              <div class="phase-stats">
+                <div><span class="phase-stat-label">Acc</span><strong class="phase-acc">—</strong></div>
+                <div><span class="phase-stat-label">Blunders</span><strong class="phase-blunders">0</strong></div>
+              </div>
+              <div class="phase-split">W — · B —</div>
+            </div>
+
+            <div class="phase-card" data-phase="middlegame">
+              <div class="phase-top">
+                <span class="phase-title">Middlegame</span>
+                <span class="phase-status-badge pending">Pending</span>
+              </div>
+              <div class="phase-range">—</div>
+              <div class="phase-stats">
+                <div><span class="phase-stat-label">Acc</span><strong class="phase-acc">—</strong></div>
+                <div><span class="phase-stat-label">Blunders</span><strong class="phase-blunders">0</strong></div>
+              </div>
+              <div class="phase-split">W — · B —</div>
+            </div>
+
+            <div class="phase-card" data-phase="endgame">
+              <div class="phase-top">
+                <span class="phase-title">Endgame</span>
+                <span class="phase-status-badge pending">Pending</span>
+              </div>
+              <div class="phase-range">—</div>
+              <div class="phase-stats">
+                <div><span class="phase-stat-label">Acc</span><strong class="phase-acc">—</strong></div>
+                <div><span class="phase-stat-label">Blunders</span><strong class="phase-blunders">0</strong></div>
+              </div>
+              <div class="phase-split">W — · B —</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: Moves -->
+      <div class="tab-panel" data-panel="moves">
+        <div class="panel-card">
+          <div class="card-header">
+            <h2>Move List</h2>
+            <span class="mono-dim">Tap any move to jump</span>
+          </div>
+          <div id="move-list" class="move-list" role="grid" aria-label="Game moves">
+            <div class="move-list-empty">No game loaded yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: Charts -->
+      <div class="tab-panel" data-panel="charts">
+        <div class="panel-card">
+          <div class="card-header">
+            <h2>Win% &amp; Clock Charts</h2>
+            <div class="chart-legend">
+              <span class="cl-item"><i class="cl-dot tt"></i>TT</span>
+              <span class="cl-item"><i class="cl-dot rushed"></i>Rush</span>
+            </div>
+          </div>
+
+          <div class="chart-section">
+            <div class="chart-label-row">
+              <span>Win% Advantage</span>
+              <span class="mono-dim">Tap to jump</span>
+            </div>
+            <div id="eval-chart" class="chart-box"></div>
+          </div>
+
+          <div class="chart-section">
+            <div class="chart-label-row">
+              <span>Time Spent per Move</span>
+              <span id="panic-summary-inline" class="mono-dim"></span>
+            </div>
+            <div id="time-chart" class="chart-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: Import -->
+      <div class="tab-panel" data-panel="import">
+        <div class="panel-card">
+          <div class="card-header">
+            <h2>Import Match</h2>
+            <button type="button" id="btn-load-sample" class="btn-subtle">Sample Game</button>
+          </div>
+
+          <div class="platform-selector" role="radiogroup" aria-label="Platform">
+            <button type="button" class="platform-btn active" data-platform="chesscom">Chess.com</button>
+            <button type="button" class="platform-btn" data-platform="lichess">Lichess</button>
+            <button type="button" class="platform-btn" data-platform="pgn">Paste PGN</button>
+          </div>
+
+          <form id="username-form" class="import-form">
+            <input
+              type="text"
+              id="username-input"
+              class="ios-input"
+              placeholder="Chess.com username (e.g. hikaru)"
+              autocomplete="username"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+            />
+            <button type="submit" id="btn-fetch-games" class="btn-primary">Fetch 15 Games</button>
+          </form>
+
+          <form id="pgn-form" class="pgn-form hidden">
+            <textarea
+              id="pgn-input"
+              class="ios-textarea"
+              rows="5"
+              placeholder="Paste full PGN with [%clk H:MM:SS] annotations..."
+              spellcheck="false"
+            ></textarea>
+            <button type="submit" class="btn-primary">Analyze PGN</button>
+          </form>
+
+          <div id="import-status" class="import-status hidden" role="status"></div>
+          <div id="imported-games-list" class="imported-games-list hidden"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native iOS Frosted Glass Bottom Tab Bar -->
+  <nav class="ios-tabbar" role="tablist" aria-label="Navigation tabs">
+    <button type="button" class="tabbar-btn active" role="tab" aria-selected="true" data-tab="review">
+      <span class="tab-icon" aria-hidden="true">★</span>
+      <span class="tab-label">Review</span>
+    </button>
+    <button type="button" class="tabbar-btn" role="tab" aria-selected="false" data-tab="moves">
+      <span class="tab-icon" aria-hidden="true">☰</span>
+      <span class="tab-label">Moves</span>
+    </button>
+    <button type="button" class="tabbar-btn" role="tab" aria-selected="false" data-tab="charts">
+      <span class="tab-icon" aria-hidden="true">∿</span>
+      <span class="tab-label">Charts</span>
+    </button>
+    <button type="button" class="tabbar-btn" role="tab" aria-selected="false" data-tab="import">
+      <span class="tab-icon" aria-hidden="true">↓</span>
+      <span class="tab-label">Import</span>
+    </button>
+  </nav>
+
+  <!-- Native iOS Slide-Up Settings Sheet -->
+  <div id="settings-backdrop" class="sheet-backdrop hidden" aria-hidden="true">
+    <div id="settings-sheet" class="ios-sheet" role="dialog" aria-modal="true" aria-label="Board and Engine Settings">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Board &amp; Engine Settings</h3>
+        <div class="sheet-header-actions">
+          <button type="button" id="btn-config-reset" class="btn-link">Reset</button>
+          <button type="button" id="btn-close-settings" class="sheet-done-btn">Done</button>
+        </div>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Review Depth Toggle -->
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <span>Review Depth</span>
+            <span id="cfg-depth-label" class="mono-val">Fast (D12)</span>
+          </div>
+          <div class="segmented-control" role="radiogroup" aria-label="Review Depth">
+            <button type="button" class="seg-btn active" data-depth="12">Fast · D12 (iPhone)</button>
+            <button type="button" class="seg-btn" data-depth="16">Deep · D16</button>
+          </div>
+        </div>
+
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <label for="cfg-air-drag">Air Drag Swing</label>
+            <span id="cfg-air-drag-val" class="mono-val">35%</span>
+          </div>
+          <input type="range" id="cfg-air-drag" min="0" max="100" step="5" value="35" />
+        </div>
+
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <label for="cfg-pickup-lift">Pickup Lift</label>
+            <span id="cfg-pickup-lift-val" class="mono-val">1.08×</span>
+          </div>
+          <input type="range" id="cfg-pickup-lift" min="100" max="122" step="1" value="108" />
+        </div>
+
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <label for="cfg-slide-speed">Move Slide Speed</label>
+            <span id="cfg-slide-speed-val" class="mono-val">220ms</span>
+          </div>
+          <input type="range" id="cfg-slide-speed" min="0" max="350" step="10" value="220" />
+        </div>
+
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <span>Board Theme</span>
+          </div>
+          <div class="segmented-control three" id="cfg-board-theme" role="radiogroup" aria-label="Board Theme">
+            <button type="button" class="theme-pill active" data-theme="green">Tournament</button>
+            <button type="button" class="theme-pill" data-theme="walnut">Walnut</button>
+            <button type="button" class="theme-pill" data-theme="slate">Slate</button>
+          </div>
+        </div>
+
+        <div class="sheet-toggles">
+          <label class="sheet-switch-row">
+            <span>Target square hover outline</span>
+            <input type="checkbox" id="cfg-hover-halo" checked />
+          </label>
+          <label class="sheet-switch-row">
+            <span>Great / Brilliant square flash</span>
+            <input type="checkbox" id="cfg-move-flash" checked />
+          </label>
+        </div>
+
+        <!-- Safari Add to Home Screen Instructions -->
+        <div class="a2hs-guide-card">
+          <div class="a2hs-guide-title">Install on iPhone Home Screen</div>
+          <ol class="a2hs-steps">
+            <li>Open this page in <strong>Safari</strong> on iPhone.</li>
+            <li>Tap the <strong>Share</strong> icon (<code>⎋</code>) at the bottom bar.</li>
+            <li>Choose <strong>Add to Home Screen</strong> → tap <strong>Add</strong>.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
